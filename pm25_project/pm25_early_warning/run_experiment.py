@@ -151,6 +151,9 @@ def run_single(cfg: C.ExperimentConfig, feature_set: str, backbone: str,
                                  lead=MET.lead_time_by_horizon(
                                      p, o_te, y_all, tau, prep["horizons"], thr=0.5))
 
+    # (v5) test tahminlerini kaydetmek için geçici ek; JSON'a yazılmaz (run_job ayıklar)
+    res["_pred"] = dict(y_true=Yte_orig, origin_rows=o_te, horizons=np.asarray(prep["horizons"]),
+                        taus=np.asarray(taus), pred=pred)
     return res
 
 
@@ -208,6 +211,16 @@ def _save(out_dir: str, tag: str, obj) -> str:
     return path
 
 
+def _save_pred(out_dir: str, tag: str, d: dict) -> None:
+    """(v5) Test tahminlerini sıkıştırılmış npz olarak yazar (<out>/preds/<tag>.npz)."""
+    os.makedirs(os.path.join(out_dir, "preds"), exist_ok=True)
+    arrs = dict(y_true=d["y_true"].astype("float32"), origin_rows=d["origin_rows"],
+                horizons=d["horizons"], taus=d["taus"])
+    for k, v in d["pred"].items():
+        arrs[f"pred_{k}"] = np.asarray(v).astype("float32")
+    np.savez_compressed(os.path.join(out_dir, "preds", f"{tag}.npz"), **arrs)
+
+
 def run_job(cfg: C.ExperimentConfig, job) -> bool:
     """Tek işi çalıştırır; sonuç dosyası varsa atlar (yeniden başlatılabilir). Başarıyı döndürür."""
     backbone, fset, uq_method, seed = job
@@ -217,6 +230,8 @@ def run_job(cfg: C.ExperimentConfig, job) -> bool:
         print(f"[SKIP] {tag} (sonuç var)"); return True
     try:
         r = run_naive(cfg) if backbone == "naive" else run_single(cfg, fset, backbone, uq_method, None, seed)
+        if isinstance(r, dict) and "_pred" in r:
+            _save_pred(cfg.out_dir, tag, r.pop("_pred"))
         _save(cfg.out_dir, tag, r)
         print(f"[OK] {tag}"); return True
     except Exception as e:
